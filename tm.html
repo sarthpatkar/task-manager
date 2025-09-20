@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Minimalist College Task Manager</title>
+  <style>
+    /* ====== Minimal, responsive styles ====== */
+    :root{--accent:#2563eb;--muted:#6b7280;--danger:#dc2626;--bg:#ffffff}
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial;color:#111;background:var(--bg)}
+    .app{max-width:1100px;margin:20px auto;padding:18px;}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+    h1{font-size:1.1rem;margin:0}
+    .controls{display:flex;gap:8px;align-items:center}
+    button,select{background:#f3f4f6;border:1px solid #e5e7eb;padding:8px 10px;border-radius:8px;font-weight:600}
+    button.primary{background:var(--accent);color:white;border:none}
+    .layout{display:grid;grid-template-columns:320px 1fr;gap:16px}
+
+    /* Sidebar */
+    .sidebar{background:#fbfbfc;padding:12px;border-radius:12px;border:1px solid #f1f5f9}
+    .filters{display:flex;flex-direction:column;gap:8px}
+    .filters button{justify-content:flex-start}
+    .task-count{font-size:.9rem;color:var(--muted)}
+    .mini-calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:12px}
+    .day-block{padding:8px;border-radius:8px;text-align:center;font-size:.8rem;min-height:62px;border:1px solid transparent}
+    .day-block.has-tasks{background:#eef2ff;border-color:#e0e7ff}
+    .day-block.today{outline:2px solid #c7ddff}
+    .day-block.overdue{background:#fff1f2;border-color:#fee2e2}
+
+    /* Calendar top */
+    .calendar-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+    .nav{display:flex;gap:6px}
+
+    /* Calendar grid (month view) */
+    .calendar-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
+    .grid-day{min-height:100px;padding:8px;border-radius:8px;border:1px solid #f3f4f6}
+    .date-header{display:flex;justify-content:space-between;align-items:center;font-size:.85rem;margin-bottom:6px}
+    .tasks-list{font-size:.85rem;display:flex;flex-direction:column;gap:6px}
+    .task-item{display:flex;justify-content:space-between;align-items:center;padding:6px;border-radius:8px}
+    .task-item.pending{background:#f8fafc}
+    .task-item.completed{opacity:0.6;text-decoration:line-through}
+    .task-title{font-weight:600}
+    .deadline{font-size:.8rem;color:var(--muted)}
+
+    /* Modal */
+    .modal{position:fixed;inset:0;background:rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;padding:16px}
+    .modal .card{background:white;padding:16px;border-radius:12px;max-width:520px;width:100%}
+    label{display:block;font-size:.85rem;margin-top:10px;color:var(--muted)}
+    input,textarea{width:100%;padding:8px;border-radius:8px;border:1px solid #e5e7eb;margin-top:6px}
+    .row{display:flex;gap:8px}
+
+    /* popup */
+    .toast{position:fixed;left:50%;transform:translateX(-50%);top:20px;background:#111;color:white;padding:12px 16px;border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,0.12);font-weight:700}
+
+    /* responsive */
+    @media(max-width:900px){.layout{grid-template-columns:1fr}.sidebar{order:2}.calendar{order:1}}
+  </style>
+</head>
+<body>
+  <div class="app" id="app">
+    <header>
+      <h1>College Task Manager — Minimalist</h1>
+      <div class="controls">
+        <select id="viewSelect" aria-label="Calendar view"><option value="month">Month</option><option value="week">Week</option><option value="day">Day</option><option value="year">Year</option></select>
+        <div class="nav">
+          <button id="prevBtn">◀</button>
+          <button id="todayBtn">Today</button>
+          <button id="nextBtn">▶</button>
+        </div>
+        <button class="primary" id="addTaskBtn">+ Add Task</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <aside class="sidebar">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <div class="task-count" id="taskSummary">0 tasks • 0 overdue</div>
+          </div>
+          <div>
+            <button id="clearAllBtn">Clear All</button>
+          </div>
+        </div>
+
+        <div style="margin-top:12px" class="filters">
+          <button data-filter="all">All</button>
+          <button data-filter="pending">Pending</button>
+          <button data-filter="completed">Completed</button>
+          <button data-filter="overdue">Overdue</button>
+        </div>
+
+        <div style="margin-top:12px">
+          <label style="font-size:.9rem;color:var(--muted)">Sort</label>
+          <select id="sortSelect"><option value="asc">Deadline ↑</option><option value="desc">Deadline ↓</option></select>
+        </div>
+
+        <div style="margin-top:16px">
+          <small style="color:var(--muted)">Mini calendar</small>
+          <div id="miniCalendar" class="mini-calendar" aria-hidden="true"></div>
+        </div>
+      </aside>
+
+      <section class="calendar">
+        <div class="calendar-top">
+          <div id="currentLabel" style="font-weight:700"></div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <div style="font-size:.9rem;color:var(--muted)" id="filterLabel">Filter: All</div>
+          </div>
+        </div>
+
+        <div id="calendarContainer"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal (hidden) -->
+  <div id="modal" class="modal" style="display:none">
+    <div class="card">
+      <h3 id="modalTitle">Add Task</h3>
+      <label>Title</label>
+      <input id="taskTitle" placeholder="eg. Submit DBMS assignment" />
+      <label>Description</label>
+      <textarea id="taskDesc" rows="3" placeholder="optional"></textarea>
+      <div class="row">
+        <div style="flex:1">
+          <label>Deadline date</label>
+          <input id="taskDate" type="date" />
+        </div>
+        <div style="width:140px">
+          <label>Time</label>
+          <input id="taskTime" type="time" />
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
+        <button id="cancelBtn">Cancel</button>
+        <button id="saveBtn" class="primary">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast placeholder -->
+  <div id="toastRoot"></div>
+
+  <!-- Canvas for confetti -->
+  <canvas id="confettiCanvas" style="position:fixed;left:0;top:0;right:0;bottom:0;pointer-events:none;z-index:9999;display:none"></canvas>
+
+  <script>
+  /*
+    Minimalist Task Manager
+    - Single-file app using localStorage
+    - Views: day, week, month, year
+    - Confetti implemented with Canvas API
+    - Service worker registration via Blob for offline support
+  */
+
+  // -------------------- Utilities --------------------
+  function byId(id){return document.getElementById(id)}
+  const STORAGE_KEY = 'college_tasks_v1'
+
+  function uid(){return 't_' + Math.random().toString(36).slice(2,9)}
+
+  function nowISO(){return new Date().toISOString()}
+
+  function parseDateInput(d,t){ // d: yyyy-mm-dd, t: HH:MM
+    if(!d) return null
+    const [y,m,day] = d.split('-').map(Number)
+    if(!t) t = '23:59'
+    const [hh,mm] = t.split(':').map(Number)
+    return new Date(y,m-1,day,hh,mm,0,0)
+  }
+
+  function formatDateShort(date){
+    const d = new Date(date)
+    return d.toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+  }
+
+  function daysBetween(a,b){
+    const msDay = 24*60*60*1000
+    return Math.ceil((b - a) / msDay)
+  }
+
+  // -------------------- Storage --------------------
+  function loadTasks(){
+    try{
+      const raw = localStorage.getItem(STORAGE_KEY)
+      return raw ? JSON.parse(raw) : []
+    }catch(e){console.error('load',e);return []}
+  }
+  function saveTasks(list){localStorage.setItem(STORAGE_KEY,JSON.stringify(list))}
+
+  // -------------------- App State --------------------
+  let tasks = loadTasks() // array of task objects
+  let currentDate = new Date() // current focus
+  let currentView = 'month' // day,week,month,year
+  let currentFilter = 'all'
+  let sortOrder = 'asc'
+
+  // -------------------- DOM refs --------------------
+  const calendarContainer = byId('calendarContainer')
+  const currentLabel = byId('currentLabel')
+  const taskSummary = byId('taskSummary')
+  const miniCalendar = byId('miniCalendar')
+  const viewSelect = byId('viewSelect')
+  const filterLabel = byId('filterLabel')
+
+  // -------------------- Renderers --------------------
+  function render(){
+    updateSummary()
+    renderMiniCalendar()
+    if(currentView==='month') renderMonth()
+    else if(currentView==='week') renderWeek()
+    else if(currentView==='day') renderDay()
+    else renderYear()
+  }
+
+  function updateSummary(){
+    const now = new Date()
+    const overdue = tasks.filter(t => !t.completed && t.deadline && new Date(t.deadline) < now).length
+    taskSummary.textContent = `${tasks.length} tasks • ${overdue} overdue`
+  }
+
+  function renderMiniCalendar(){
+    miniCalendar.innerHTML = ''
+    // show current month small grid
+    const year = currentDate.getFullYear(), month = currentDate.getMonth()
+    const first = new Date(year,month,1)
+    const last = new Date(year,month+1,0)
+    const startDay = first.getDay()
+    const total = last.getDate()
+
+    // create blanks
+    for(let i=0;i<startDay;i++){
+      const div = document.createElement('div');div.className='day-block';miniCalendar.appendChild(div)
+    }
+    for(let d=1;d<=total;d++){
+      const dateStr = `${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`
+      const hasTasks = tasks.some(t => t.date === dateStr)
+      const div = document.createElement('div');div.className='day-block';div.textContent=d
+      if(hasTasks) div.classList.add('has-tasks')
+      const isToday = new Date().toDateString() === new Date(year,month,d).toDateString()
+      if(isToday) div.classList.add('today')
+      div.addEventListener('click',()=>{currentView='day';viewSelect.value='day';currentDate=new Date(year,month,d);render()})
+      miniCalendar.appendChild(div)
+    }
+  }
+
+  function getTasksForDate(dateObj){
+    const y = dateObj.getFullYear(); const m = String(dateObj.getMonth()+1).padStart(2,'0'); const d = String(dateObj.getDate()).padStart(2,'0')
+    const dateStr = `${y}-${m}-${d}`
+    let list = tasks.filter(t => t.date === dateStr)
+    if(currentFilter==='pending') list = list.filter(t => !t.completed)
+    if(currentFilter==='completed') list = list.filter(t => t.completed)
+    if(currentFilter==='overdue') list = list.filter(t => !t.completed && t.deadline && new Date(t.deadline) < new Date())
+    list.sort((a,b)=>{
+      if(!a.deadline) return 1
+      if(!b.deadline) return -1
+      return sortOrder==='asc' ? new Date(a.deadline) - new Date(b.deadline) : new Date(b.deadline) - new Date(a.deadline)
+    })
+    return list
+  }
+
+  function renderMonth(){
+    const y = currentDate.getFullYear(), m = currentDate.getMonth()
+    currentLabel.textContent = currentDate.toLocaleString(undefined,{month:'long',year:'numeric'})
+    calendarContainer.innerHTML = ''
+
+    // weekday headers
+    const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
+    const header = document.createElement('div');header.className='calendar-grid'
+    for(const d of days){
+      const h = document.createElement('div');h.style.fontWeight='700';h.style.textAlign='center';h.textContent=d;header.appendChild(h)
+    }
+    calendarContainer.appendChild(header)
+
+    const first = new Date(y,m,1); const start = first.getDay(); const last = new Date(y,m+1,0).getDate()
+    const grid = document.createElement('div');grid.className='calendar-grid'
+    // blanks
+    for(let i=0;i<start;i++){const blank=document.createElement('div');blank.className='grid-day';grid.appendChild(blank)}
+    for(let d=1;d<=last;d++){
+      const cell = document.createElement('div');cell.className='grid-day'
+      const dateObj = new Date(y,m,d)
+      const headerDiv = document.createElement('div');headerDiv.className='date-header'
+      const left = document.createElement('div');left.textContent=d
+      const right = document.createElement('div');right.style.fontSize='0.8rem';
+      headerDiv.appendChild(left);headerDiv.appendChild(right)
+      cell.appendChild(headerDiv)
+
+      const tlist = document.createElement('div');tlist.className='tasks-list'
+      const items = getTasksForDate(dateObj)
+      items.forEach(task => {
+        const ti = document.createElement('div');ti.className='task-item ' + (task.completed? 'completed':'pending')
+        const txt = document.createElement('div');txt.innerHTML=`<div class="task-title">${escapeHtml(task.title)}</div><div class="deadline">${task.deadline? new Date(task.deadline).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : ''}</div>`
+        const actions = document.createElement('div');actions.style.display='flex';actions.style.gap='6px'
+        const completeBtn = document.createElement('button');completeBtn.textContent= task.completed? 'Undo':'✓';completeBtn.title='Mark complete'
+        completeBtn.addEventListener('click',()=>{toggleComplete(task.id)})
+        const editBtn = document.createElement('button');editBtn.textContent='Edit';editBtn.addEventListener('click',()=>openModal('edit',task))
+        const delBtn = document.createElement('button');delBtn.textContent='Delete';delBtn.addEventListener('click',()=>deleteTask(task.id))
+        actions.appendChild(completeBtn);actions.appendChild(editBtn);actions.appendChild(delBtn)
+        ti.appendChild(txt);ti.appendChild(actions)
+        if(task.completed) ti.style.opacity=0.6
+        tlist.appendChild(ti)
+      })
+
+      if(items.length>0){cell.classList.add('has-tasks')}
+      // overdue highlight for the day if any overdue
+      const hasOverdue = items.some(t=>!t.completed && t.deadline && new Date(t.deadline) < new Date())
+      if(hasOverdue) cell.classList.add('overdue')
+
+      // click date to open day view or show list below
+      cell.addEventListener('click',(e)=>{if(e.target.tagName!=='BUTTON'){currentView='day';viewSelect.value='day';currentDate=dateObj;render()}})
+
+      cell.appendChild(tlist);grid.appendChild(cell)
+    }
+    calendarContainer.appendChild(grid)
+  }
+
+  function renderWeek(){
+    const start = new Date(currentDate); const day = start.getDay(); start.setDate(start.getDate() - day)
+    currentLabel.textContent = `Week of ${start.toLocaleDateString()}`
+    calendarContainer.innerHTML = ''
+    const grid = document.createElement('div');grid.className='calendar-grid'
+    for(let i=0;i<7;i++){
+      const d = new Date(start); d.setDate(start.getDate() + i)
+      const cell = document.createElement('div');cell.className='grid-day'
+      const headerDiv = document.createElement('div');headerDiv.className='date-header';headerDiv.innerHTML=`<div>${d.toLocaleDateString(undefined,{weekday:'short'})}</div><div>${d.getDate()}</div>`
+      cell.appendChild(headerDiv)
+      const items = getTasksForDate(d)
+      const tlist = document.createElement('div');tlist.className='tasks-list'
+      items.forEach(task=>{
+        const ti = document.createElement('div');ti.className='task-item '+(task.completed?'completed':'pending')
+        ti.innerHTML = `<div><div class="task-title">${escapeHtml(task.title)}</div><div class="deadline">${task.deadline? formatDateShort(task.deadline):''}</div></div>`
+        const actions = document.createElement('div');actions.style.display='flex';actions.style.gap='6px'
+        const completeBtn = document.createElement('button');completeBtn.textContent= task.completed? 'Undo':'✓';completeBtn.addEventListener('click',()=>toggleComplete(task.id))
+        const editBtn = document.createElement('button');editBtn.textContent='Edit';editBtn.addEventListener('click',()=>openModal('edit',task))
+        const delBtn = document.createElement('button');delBtn.textContent='Delete';delBtn.addEventListener('click',()=>deleteTask(task.id))
+        actions.appendChild(completeBtn);actions.appendChild(editBtn);actions.appendChild(delBtn)
+        ti.appendChild(actions)
+        tlist.appendChild(ti)
+      })
+      cell.appendChild(tlist);grid.appendChild(cell)
+    }
+    calendarContainer.appendChild(grid)
+  }
+
+  function renderDay(){
+    const d = currentDate
+    currentLabel.textContent = d.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',year:'numeric'})
+    calendarContainer.innerHTML = ''
+    const header = document.createElement('div');header.style.marginBottom='8px'
+    const countdown = document.createElement('div');countdown.style.color='var(--muted)'
+    header.appendChild(countdown)
+    calendarContainer.appendChild(header)
+
+    const items = getTasksForDate(d)
+    if(items.length===0){
+      const p = document.createElement('div');p.style.padding='24px';p.textContent='No tasks for this day.';calendarContainer.appendChild(p)
+    }else{
+      const list = document.createElement('div');list.className='tasks-list'
+      items.forEach(task=>{
+        const ti = document.createElement('div');ti.className='task-item '+(task.completed?'completed':'pending')
+        const left = document.createElement('div')
+        left.innerHTML = `<div class="task-title">${escapeHtml(task.title)}</div><div class="deadline">${task.deadline? formatDateShort(task.deadline):'No deadline'}</div><div style="font-size:.85rem;color:var(--muted)">${escapeHtml(task.description||'')}</div>`
+        const right = document.createElement('div');right.style.display='flex';right.style.flexDirection='column';right.style.gap='6px'
+        const completeBtn = document.createElement('button');completeBtn.textContent= task.completed? 'Undo':'Mark Complete';completeBtn.addEventListener('click',()=>toggleComplete(task.id))
+        const editBtn = document.createElement('button');editBtn.textContent='Edit';editBtn.addEventListener('click',()=>openModal('edit',task))
+        const delBtn = document.createElement('button');delBtn.textContent='Delete';delBtn.addEventListener('click',()=>deleteTask(task.id))
+        right.appendChild(completeBtn);right.appendChild(editBtn);right.appendChild(delBtn)
+        ti.appendChild(left);ti.appendChild(right);list.appendChild(ti)
+      })
+      calendarContainer.appendChild(list)
+
+      // countdown for next pending task
+      const now = new Date()
+      const pending = items.filter(t=>!t.completed && t.deadline).sort((a,b)=>new Date(a.deadline)-new Date(b.deadline))
+      if(pending.length>0){
+        const next = new Date(pending[0].deadline)
+        const diffMs = next - now
+        if(diffMs>0){
+          const days = Math.floor(diffMs/(24*60*60*1000))
+          const hours = Math.floor((diffMs%(24*60*60*1000))/(60*60*1000))
+          countdown.textContent = `Next: ${pending[0].title} — ${days}d ${hours}h left`
+        } else countdown.textContent = 'Next: due now or overdue'
+      }
+    }
+  }
+
+  function renderYear(){
+    const y = currentDate.getFullYear()
+    currentLabel.textContent = y
+    calendarContainer.innerHTML = ''
+    const grid = document.createElement('div');grid.style.display='grid';grid.style.gridTemplateColumns='repeat(4,1fr)';grid.style.gap='12px'
+    for(let month=0;month<12;month++){
+      const card = document.createElement('div');card.style.border='1px solid #f3f4f6';card.style.padding='8px';card.style.borderRadius='10px'
+      const heading = document.createElement('div');heading.style.fontWeight='700';heading.textContent=new Date(y,month,1).toLocaleString(undefined,{month:'short'})
+      card.appendChild(heading)
+      // small count
+      const count = tasks.filter(t=>{
+        const dt = new Date(t.date);return dt.getFullYear()===y && dt.getMonth()===month
+      }).length
+      const p = document.createElement('div');p.style.color='var(--muted)';p.textContent = `${count} tasks`
+      card.appendChild(p)
+      card.addEventListener('click',()=>{currentView='month';viewSelect.value='month';currentDate=new Date(y,month,1);render()})
+      grid.appendChild(card)
+    }
+    calendarContainer.appendChild(grid)
+  }
+
+  // -------------------- Task actions --------------------
+  function addTask(data){
+    const t = Object.assign({id:uid(),created:nowISO(),completed:false},data)
+    tasks.push(t);saveTasks(tasks);render()
+  }
+  function updateTask(id,patch){
+    const i = tasks.findIndex(x=>x.id===id); if(i<0) return
+    tasks[i] = {...tasks[i],...patch};saveTasks(tasks);render()
+  }
+  function deleteTask(id){
+    if(!confirm('Delete this task?')) return
+    tasks = tasks.filter(t=>t.id!==id);saveTasks(tasks);render()
+  }
+
+  function clearAll(){
+    if(!confirm('Clear all tasks? This cannot be undone.')) return
+    tasks = [];saveTasks(tasks);render()
+  }
+
+  function toggleComplete(id){
+    const t = tasks.find(x=>x.id===id); if(!t) return
+    const before = t.completed
+    if(before){ // undo
+      t.completed=false; t.completedAt = null
+      saveTasks(tasks);render();return
+    }
+    // marking complete now
+    const now = new Date()
+    t.completed = true; t.completedAt = now.toISOString()
+    saveTasks(tasks);render()
+    // if finished on or before deadline -> popup + confetti
+    if(t.deadline){
+      const deadline = new Date(t.deadline)
+      if(now <= deadline){
+        showToast('🎉 Great job! You finished on time!')
+        launchConfetti(2200)
+      }
+    }
+  }
+
+  // -------------------- Modal (Add/Edit) --------------------
+  const modal = byId('modal')
+  const modalTitle = byId('modalTitle')
+  const taskTitle = byId('taskTitle')
+  const taskDesc = byId('taskDesc')
+  const taskDate = byId('taskDate')
+  const taskTime = byId('taskTime')
+  let editId = null
+
+  function openModal(mode,task){
+    modal.style.display='flex'
+    if(mode==='add'){
+      modalTitle.textContent='Add Task'
+      taskTitle.value='';taskDesc.value='';taskDate.value='';taskTime.value=''
+      editId = null
+    }else{
+      modalTitle.textContent='Edit Task'
+      taskTitle.value = task.title
+      taskDesc.value = task.description || ''
+      taskDate.value = task.date || ''
+      if(task.deadline){
+        const dt = new Date(task.deadline)
+        taskTime.value = dt.toTimeString().slice(0,5)
+      }else taskTime.value=''
+      editId = task.id
+    }
+  }
+  byId('cancelBtn').addEventListener('click',()=>{modal.style.display='none'})
+
+  byId('addTaskBtn').addEventListener('click',()=>openModal('add'))
+  byId('saveBtn').addEventListener('click',()=>{
+    const title = taskTitle.value.trim(); if(!title){alert('Please enter title');return}
+    const date = taskDate.value || (new Date()).toISOString().slice(0,10)
+    const time = taskTime.value
+    const deadlineDate = parseDateInput(date,time)
+    const deadlineISO = deadlineDate ? deadlineDate.toISOString() : null
+    if(editId){ updateTask(editId,{title,description:taskDesc.value,date,deadline:deadlineISO}); } else { addTask({title,description:taskDesc.value,date,deadline:deadlineISO}) }
+    modal.style.display='none'
+  })
+
+  // escape HTML helper
+  function escapeHtml(str){ if(!str) return ''; return str.replace(/[&<>"']/g, (c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"})[c]) }
+
+  // -------------------- Toast --------------------
+  function showToast(text,ms=2000){
+    const root = byId('toastRoot'); const div = document.createElement('div');div.className='toast';div.textContent=text;root.appendChild(div)
+    setTimeout(()=>{div.remove()},ms)
+  }
+
+  // -------------------- Confetti (simple) --------------------
+  const confettiCanvas = byId('confettiCanvas')
+  const confettiCtx = confettiCanvas.getContext('2d')
+  let confettiPieces = []
+  function resizeCanvas(){confettiCanvas.width = window.innerWidth; confettiCanvas.height = window.innerHeight}
+  window.addEventListener('resize',resizeCanvas);resizeCanvas()
+
+  function spawnConfetti(){
+    const count = 120
+    confettiPieces = []
+    for(let i=0;i<count;i++){
+      confettiPieces.push({
+        x: Math.random()*confettiCanvas.width,
+        y: -10 - Math.random()*confettiCanvas.height*0.2,
+        vx: (Math.random()-0.5)*4,
+        vy:  2 + Math.random()*4,
+        size: 6 + Math.random()*8,
+        rot: Math.random()*360,
+        vr: (Math.random()-0.5)*10,
+        color: `hsl(${Math.random()*360},90%,60%)`
+      })
+    }
+  }
+  let confettiAnim = null
+  function drawConfetti(){
+    confettiCtx.clearRect(0,0,confettiCanvas.width,confettiCanvas.height)
+    confettiPieces.forEach(p=>{
+      confettiCtx.save();confettiCtx.translate(p.x,p.y);confettiCtx.rotate(p.rot*Math.PI/180)
+      confettiCtx.fillStyle = p.color
+      confettiCtx.fillRect(-p.size/2,-p.size/2,p.size,p.size*0.6)
+      confettiCtx.restore()
+      p.x += p.vx; p.y += p.vy; p.rot += p.vr; p.vy += 0.03
+    })
+    // remove pieces that fall beyond
+    confettiPieces = confettiPieces.filter(p=>p.y < confettiCanvas.height + 50)
+  }
+  function launchConfetti(duration=2000){
+    confettiCanvas.style.display='block'; spawnConfetti()
+    const start = performance.now()
+    function step(ts){
+      drawConfetti()
+      if(performance.now() - start < duration) confettiAnim = requestAnimationFrame(step)
+      else { cancelAnimationFrame(confettiAnim); confettiAnim=null; confettiCanvas.style.display='none'; confettiCtx.clearRect(0,0,confettiCanvas.width,confettiCanvas.height) }
+    }
+    confettiAnim = requestAnimationFrame(step)
+  }
+
+  // -------------------- Events & controls --------------------
+  viewSelect.addEventListener('change',()=>{currentView = viewSelect.value; render()})
+  byId('prevBtn').addEventListener('click',()=>{navigate(-1)})
+  byId('nextBtn').addEventListener('click',()=>{navigate(1)})
+  byId('todayBtn').addEventListener('click',()=>{currentDate = new Date();render()})
+  document.querySelectorAll('.filters button').forEach(b=>b.addEventListener('click',()=>{currentFilter=b.dataset.filter;filterLabel.textContent='Filter: '+(b.dataset.filter.charAt(0).toUpperCase()+b.dataset.filter.slice(1));render()}))
+  byId('sortSelect').addEventListener('change',(e)=>{sortOrder=e.target.value;render()})
+  byId('clearAllBtn').addEventListener('click',clearAll)
+
+  function navigate(dir){
+    if(currentView==='month') currentDate.setMonth(currentDate.getMonth()+dir)
+    else if(currentView==='week') currentDate.setDate(currentDate.getDate()+dir*7)
+    else if(currentView==='day') currentDate.setDate(currentDate.getDate()+dir)
+    else currentDate.setFullYear(currentDate.getFullYear()+dir)
+    render()
+  }
+
+  // -------------------- Init --------------------
+  render()
+
+  // -------------------- Simple offline Service Worker registration (created from blob) --------------------
+  if('serviceWorker' in navigator){
+    try{
+      const swCode = `self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open('static-v1').then(c=>c.addAll(['./','/'])).catch(()=>{}))});
+      self.addEventListener('fetch',e=>{e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request)).catch(()=>fetch(e.request)))});
+      `
+      const blob = new Blob([swCode],{type:'application/javascript'})
+      const swUrl = URL.createObjectURL(blob)
+      navigator.serviceWorker.register(swUrl).catch(()=>{})
+    }catch(e){console.warn('sw',e)}
+  }
+
+  // make sure storage updates render in multi-tab scenarios
+  window.addEventListener('storage',()=>{tasks = loadTasks(); render()})
+
+  // -------------------- Accessibility small helpers --------------------
+  document.addEventListener('keydown',e=>{if(e.key==='Escape') modal.style.display='none'})
+
+  </script>
+</body>
+</html>
